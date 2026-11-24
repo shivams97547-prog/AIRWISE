@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, User, Lightbulb, Loader, WifiOff, Info, Sparkles, RefreshCw, Trash2, MapPin } from 'lucide-react';
+import { Send, Bot, User, Lightbulb, Loader, Sparkles, Trash2 } from 'lucide-react';
 import Card from '../components/Card.jsx';
-import { aiApi, healthApi, airQualityApi, weatherApi } from '../services/api.js';
+import { aiApi, healthApi } from '../services/api.js';
 import { useCity } from '../context/CityContext.jsx';
 
 const PROMPT_SUGGESTIONS = [
@@ -23,11 +23,11 @@ const INITIAL_MESSAGES = [
 ];
 
 export default function AIAirAssistant() {
+  const { city } = useCity();
   const [messages, setMessages] = useState(INITIAL_MESSAGES);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [apiError, setApiError] = useState(null);
-  const [city, setCity] = useState(() => localStorage.getItem('airwise_city') || 'Mumbai');
   const [geminiConnected, setGeminiConnected] = useState(false);
   const messagesEndRef = useRef(null);
 
@@ -38,16 +38,6 @@ export default function AIAirAssistant() {
       })
       .catch(() => setGeminiConnected(false));
   }, []);
-
-  useEffect(() => {
-    const handleCityChanged = (e) => {
-      if (e.detail && e.detail !== city) {
-        setCity(e.detail);
-      }
-    };
-    window.addEventListener('airwise_city_changed', handleCityChanged);
-    return () => window.removeEventListener('airwise_city_changed', handleCityChanged);
-  }, [city]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });

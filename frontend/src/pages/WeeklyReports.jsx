@@ -1,15 +1,15 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import {
   AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Legend, ReferenceLine
 } from 'recharts';
 import {
-  BarChart2, TrendingDown, TrendingUp, Calendar, Download, Printer,
-  ShieldCheck, AlertTriangle, CheckCircle2, ChevronRight, FileText
+  Printer
 } from 'lucide-react';
 import Card from '../components/Card.jsx';
 import { getAqiCategory } from '../components/AqiGauge.jsx';
 import { airQualityApi } from '../services/api.js';
+import { useCity } from '../context/CityContext.jsx';
 
 const WEEKLY_METRICS = [
   { day: 'Monday', short: 'Mon', aqi: 54, pm25: 14.2, pm10: 28.0, status: 'Good', peakHour: '08:00 AM' },
@@ -22,20 +22,10 @@ const WEEKLY_METRICS = [
 ];
 
 export default function WeeklyReports() {
+  const { city } = useCity();
   const [metricView, setMetricView] = useState('aqi'); // 'aqi' or 'pm'
-  const [city, setCity] = useState(() => localStorage.getItem('airwise_city') || 'Mumbai');
   const [liveHistory, setLiveHistory] = useState(null);
   const [isLive, setIsLive] = useState(false);
-
-  useEffect(() => {
-    const handleCityChanged = (e) => {
-      if (e.detail && e.detail !== city) {
-        setCity(e.detail);
-      }
-    };
-    window.addEventListener('airwise_city_changed', handleCityChanged);
-    return () => window.removeEventListener('airwise_city_changed', handleCityChanged);
-  }, [city]);
 
   const fetchHistory = useCallback(async () => {
     try {

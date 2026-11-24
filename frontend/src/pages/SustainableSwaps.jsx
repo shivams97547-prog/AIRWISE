@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
-  Bike, Zap, ShoppingBag, TreePine, CheckCircle2, Circle, Sparkles,
-  TrendingDown, ArrowRight, ShieldCheck, HeartPulse
+  Bike, Zap, TreePine, CheckCircle2, Circle,
+  ArrowRight
 } from 'lucide-react';
 import Card from '../components/Card.jsx';
 

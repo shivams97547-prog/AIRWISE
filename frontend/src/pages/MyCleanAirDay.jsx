@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   CheckSquare, Square, Sun, Moon, Bike, Coffee, AlertTriangle, Wind,
-  Sparkles, ShieldCheck, HeartPulse, Clock, Flame, ChevronRight
+  HeartPulse
 } from 'lucide-react';
 import Card from '../components/Card.jsx';
 
@@ -104,9 +104,12 @@ export default function MyCleanAirDay() {
             const Icon = task.icon;
             const isCompleted = done.has(task.id);
             return (
-              <div
+            <button
                 key={task.id}
+                type="button"
                 onClick={() => toggleTask(task.id)}
+                aria-pressed={isCompleted}
+                aria-label={`${task.label} — ${isCompleted ? 'Completed' : 'Mark as done'}`}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -117,6 +120,8 @@ export default function MyCleanAirDay() {
                   border: `1px solid ${isCompleted ? 'rgba(16, 185, 129, 0.3)' : '#1E293B'}`,
                   cursor: 'pointer',
                   transition: 'all 0.15s ease',
+                  width: '100%',
+                  textAlign: 'left',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -145,7 +150,7 @@ export default function MyCleanAirDay() {
                 <span style={{ fontSize: '11px', fontWeight: 700, color: isCompleted ? '#10B981' : '#64748B', background: isCompleted ? 'rgba(16, 185, 129, 0.15)' : '#0F172A', padding: '3px 8px', borderRadius: '6px' }}>
                   {isCompleted ? 'Done ✓' : 'Mark Done'}
                 </span>
-              </div>
+              </button>
             );
           })}
         </div>

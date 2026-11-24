@@ -1,7 +1,6 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import {
-  Search, MapPin, Gauge, AlertCircle, Info, Loader, WifiOff, Clock,
-  Filter, Globe, Activity, ChevronRight, CheckCircle2, Shield, Sparkles
+  Search, MapPin, AlertCircle, Loader, WifiOff, Clock, Shield
 } from 'lucide-react';
 import Card from '../components/Card.jsx';
 import { getAqiCategory } from '../components/AqiGauge.jsx';

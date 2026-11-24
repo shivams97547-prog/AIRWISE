@@ -72,20 +72,7 @@ export default function Dashboard() {
   const [wxError, setWxError] = useState(null);
   const [aiError, setAiError] = useState(null);
 
-  // Sync refresh requests from Layout navbar
-  useEffect(() => {
-    const handleRefresh = () => {
-      fetchAQ();
-      fetchWeather();
-      fetchHistory();
-      fetchStations();
-    };
-
-    window.addEventListener('airwise_refresh', handleRefresh);
-    return () => {
-      window.removeEventListener('airwise_refresh', handleRefresh);
-    };
-  }, [fetchAQ, fetchWeather, fetchHistory, fetchStations]);
+  // Refresh effect is registered after fetchX callbacks are defined (see below line ~172)
 
   // Fetch regional stations for map & station table
   const fetchStations = useCallback(async () => {
