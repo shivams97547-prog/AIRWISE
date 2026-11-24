@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 export function getAqiCategory(aqi) {
   if (aqi == null || aqi === undefined) {
@@ -71,18 +71,22 @@ export function getAqiCategory(aqi) {
   };
 }
 
-export default function AqiGauge({ aqi = 0, size = 180, strokeWidth = 14 }) {
+export default function AqiGauge({ aqi = 0, size = 180, strokeWidth = 14, standard = 'AQI' }) {
   const cat = getAqiCategory(aqi);
-  const normalizedAqi = Math.max(0, Math.min(300, aqi || 0));
+  // Full statutory scale is 0 to 500 (US-EPA & Indian CPCB)
+  const normalizedAqi = Math.max(0, Math.min(500, aqi || 0));
   
   // 260 degrees arc
   const radius = (size - strokeWidth * 2) / 2;
   const circumference = 2 * Math.PI * radius;
   const arcLength = circumference * 0.72; // ~260 degrees
-  const progress = (normalizedAqi / 300) * arcLength;
+  const progress = (normalizedAqi / 500) * arcLength;
   const strokeDashoffset = arcLength - progress;
 
-  const gradientId = `aqi-grad-${Math.random().toString(36).substr(2, 9)}`;
+  const rawId = useId();
+  const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const gradientId = `aqi-grad-${safeId}`;
+  const filterId = `glow-${safeId}`;
 
   return (
     <div style={{ position: 'relative', width: size, height: size, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -93,7 +97,7 @@ export default function AqiGauge({ aqi = 0, size = 180, strokeWidth = 14 }) {
             <stop offset="50%" stopColor="#3B82F6" />
             <stop offset="100%" stopColor={cat.color} />
           </linearGradient>
-          <filter id={`glow-${gradientId}`} x="-20%" y="-20%" width="140%" height="140%">
+          <filter id={filterId} x="-20%" y="-20%" width="140%" height="140%">
             <feGaussianBlur stdDeviation="3" result="blur" />
             <feComposite in="SourceGraphic" in2="blur" operator="over" />
           </filter>
@@ -122,7 +126,7 @@ export default function AqiGauge({ aqi = 0, size = 180, strokeWidth = 14 }) {
           strokeDasharray={`${arcLength} ${circumference}`}
           strokeDashoffset={strokeDashoffset}
           strokeLinecap="round"
-          filter={`url(#glow-${gradientId})`}
+          filter={`url(#${filterId})`}
           style={{ transition: 'stroke-dashoffset 1s cubic-bezier(0.4, 0, 0.2, 1)' }}
         />
       </svg>
@@ -140,7 +144,7 @@ export default function AqiGauge({ aqi = 0, size = 180, strokeWidth = 14 }) {
         }}
       >
         <span style={{ fontSize: '11px', fontWeight: 700, letterSpacing: '1px', color: '#94A3B8', textTransform: 'uppercase' }}>
-          Air Index
+          {standard}
         </span>
         <span
           style={{

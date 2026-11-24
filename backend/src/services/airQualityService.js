@@ -15,6 +15,25 @@
 
 import { AppError } from '../utils/errors.js';
 import { createApiClient } from '../utils/apiClient.js';
+import {
+  calculateCompositeAQI,
+  calculateCpcbAQI,
+  calculateEpaAQI,
+  calculateCpcbSubIndex,
+  calculateEpaSubIndex,
+  getCpcbCategory,
+  getEpaCategory,
+} from '../utils/aqiEngine.js';
+
+export {
+  calculateCompositeAQI,
+  calculateCpcbAQI,
+  calculateEpaAQI,
+  calculateCpcbSubIndex,
+  calculateEpaSubIndex,
+  getCpcbCategory,
+  getEpaCategory,
+};
 
 const OPENAQ_BASE_URL = 'https://api.openaq.org/v3';
 const OPENAQ_TIMEOUT = parseInt(process.env.OPENAQ_TIMEOUT_MS, 10) || 10000;
@@ -89,47 +108,8 @@ export function calculateFreshness(timestamp) {
   return { isStale, freshness, ageHours: Math.max(0, ageHours) };
 }
 
-// ── AQI Calculation (US-EPA breakpoints for PM2.5 and PM10 in µg/m³) ─────────
-function pm25toAQI(pm25) {
-  const BP = [
-    { cLow: 0,     cHigh: 12.0,  iLow: 0,   iHigh: 50  },
-    { cLow: 12.1,  cHigh: 35.4,  iLow: 51,  iHigh: 100 },
-    { cLow: 35.5,  cHigh: 55.4,  iLow: 101, iHigh: 150 },
-    { cLow: 55.5,  cHigh: 150.4, iLow: 151, iHigh: 200 },
-    { cLow: 150.5, cHigh: 250.4, iLow: 201, iHigh: 300 },
-    { cLow: 250.5, cHigh: 500.4, iLow: 301, iHigh: 500 },
-  ];
-  const c = Math.min(parseFloat(pm25), 500.4);
-  if (Number.isNaN(c) || c < 0) return null;
-  const bp = BP.find(b => c >= b.cLow && c <= b.cHigh) || BP[BP.length - 1];
-  return Math.round(
-    ((bp.iHigh - bp.iLow) / (bp.cHigh - bp.cLow)) * (c - bp.cLow) + bp.iLow,
-  );
-}
+// ── AQI Calculation & Categories (Imported from aqiEngine) ──────────────────
 
-function pm10toAQI(pm10) {
-  const BP = [
-    { cLow: 0,   cHigh: 54,  iLow: 0,   iHigh: 50  },
-    { cLow: 55,  cHigh: 154, iLow: 51,  iHigh: 100 },
-    { cLow: 155, cHigh: 254, iLow: 101, iHigh: 150 },
-    { cLow: 255, cHigh: 354, iLow: 151, iHigh: 200 },
-    { cLow: 355, cHigh: 424, iLow: 201, iHigh: 300 },
-    { cLow: 425, cHigh: 604, iLow: 301, iHigh: 500 },
-  ];
-  const c = Math.min(parseFloat(pm10), 604);
-  if (Number.isNaN(c) || c < 0) return null;
-  const bp = BP.find(b => c >= b.cLow && c <= b.cHigh) || BP[BP.length - 1];
-  return Math.round(
-    ((bp.iHigh - bp.iLow) / (bp.cHigh - bp.cLow)) * (c - bp.cLow) + bp.iLow,
-  );
-}
-
-export function calculateCompositeAQI(pm25, pm10) {
-  const aqi25 = pm25?.value != null ? pm25toAQI(pm25.value) : null;
-  const aqi10 = pm10?.value != null ? pm10toAQI(pm10.value) : null;
-  if (aqi25 != null && aqi10 != null) return Math.max(aqi25, aqi10);
-  return aqi25 ?? aqi10 ?? null;
-}
 
 export function aqiStatus(aqi) {
   if (aqi == null) return null;
@@ -140,6 +120,17 @@ export function aqiStatus(aqi) {
   if (aqi <= 300) return { label: 'Very Unhealthy',          color: '#7c3aed' };
   return                 { label: 'Hazardous',               color: '#831843' };
 }
+
+// ── Parameter Aliases for OpenAQ Variations ──────────────────────────────────
+const PARAM_ALIASES = {
+  pm25: ['pm25', 'pm2.5', 'pm2_5', 'pm-2.5', 'particulate matter 2.5'],
+  pm10: ['pm10', 'pm_10', 'pm-10', 'particulate matter 10'],
+  no2:  ['no2', 'nitrogen dioxide', 'no_2'],
+  o3:   ['o3', 'ozone', 'o_3'],
+  co:   ['co', 'carbon monoxide'],
+  so2:  ['so2', 'sulfur dioxide', 'so_2'],
+  nh3:  ['nh3', 'ammonia', 'nh_3'],
+};
 
 // ── Normalize a Raw Measurement Item ─────────────────────────────────────────
 function normMeasurement(m) {
@@ -154,9 +145,12 @@ function normMeasurement(m) {
 }
 
 function findPollutant(measurements, name) {
-  return normMeasurement(
-    measurements.find(x => x.parameter?.name?.toLowerCase() === name.toLowerCase()),
-  );
+  const aliases = PARAM_ALIASES[name.toLowerCase()] || [name.toLowerCase()];
+  const match = measurements.find(x => {
+    const pName = (x.parameter?.name || x.parameter?.displayName || x.parameter || '').toLowerCase().trim();
+    return aliases.includes(pName);
+  });
+  return normMeasurement(match);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -212,8 +206,13 @@ export async function getLatestByCity(city) {
   const o3   = findPollutant(measurements, 'o3');
   const co   = findPollutant(measurements, 'co');
   const so2  = findPollutant(measurements, 'so2');
+  const nh3  = findPollutant(measurements, 'nh3');
 
+  const pollutants = { pm25, pm10, no2, o3, co, so2, nh3 };
   const aqi = calculateCompositeAQI(pm25, pm10);
+  const cpcbResult = calculateCpcbAQI(pollutants);
+  const epaResult  = calculateEpaAQI(pollutants);
+
   const measurementTime = loc.datetimeLast?.local || loc.datetimeLast?.utc || null;
   const freshnessInfo = calculateFreshness(measurementTime);
 
@@ -230,7 +229,10 @@ export async function getLatestByCity(city) {
     longitude:        loc.coordinates?.longitude || null,
     aqi,
     status:           aqiStatus(aqi),
-    pollutants:       { pm25, pm10, no2, o3, co, so2 },
+    prominentPollutant: cpcbResult.prominentPollutant || epaResult.prominentPollutant || (pm25 ? 'PM2.5' : 'PM10'),
+    cpcb:             cpcbResult,
+    epa:              epaResult,
+    pollutants,
     source:           'OpenAQ v3',
     sourceUrl:        'https://openaq.org',
     fetchedAt:        new Date().toISOString(),
@@ -316,7 +318,16 @@ export async function getMeasurementsByLocation(locationId) {
   const measurements = validateMeasurementsResponse(measRes);
   const pm25 = findPollutant(measurements, 'pm25');
   const pm10 = findPollutant(measurements, 'pm10');
+  const no2  = findPollutant(measurements, 'no2');
+  const o3   = findPollutant(measurements, 'o3');
+  const co   = findPollutant(measurements, 'co');
+  const so2  = findPollutant(measurements, 'so2');
+  const nh3  = findPollutant(measurements, 'nh3');
+
+  const pollutants = { pm25, pm10, no2, o3, co, so2, nh3 };
   const aqi  = calculateCompositeAQI(pm25, pm10);
+  const cpcbResult = calculateCpcbAQI(pollutants);
+  const epaResult  = calculateEpaAQI(pollutants);
 
   const measurementTime = loc.datetimeLast?.local || loc.datetimeLast?.utc || null;
   const freshnessInfo = calculateFreshness(measurementTime);
@@ -335,14 +346,10 @@ export async function getMeasurementsByLocation(locationId) {
     longitude:       loc.coordinates?.longitude || null,
     aqi,
     status:          aqiStatus(aqi),
-    pollutants: {
-      pm25,
-      pm10,
-      no2:  findPollutant(measurements, 'no2'),
-      o3:   findPollutant(measurements, 'o3'),
-      co:   findPollutant(measurements, 'co'),
-      so2:  findPollutant(measurements, 'so2'),
-    },
+    prominentPollutant: cpcbResult.prominentPollutant || epaResult.prominentPollutant || (pm25 ? 'PM2.5' : 'PM10'),
+    cpcb:            cpcbResult,
+    epa:             epaResult,
+    pollutants,
     source:          'OpenAQ v3',
     sourceUrl:       'https://openaq.org',
     fetchedAt:       new Date().toISOString(),
