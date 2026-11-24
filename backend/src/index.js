@@ -17,14 +17,37 @@ import authRoutes       from './routes/auth.js';
 import testRoutes       from './routes/test.js';
 import { runAllDiagnostics } from './services/diagnosticsService.js';
 import { connectDB } from './utils/db.js';
+import { logger } from './utils/logger.js';
+import './config/jwt.js'; // Validates JWT configuration on boot
 
 const app  = express();
 const PORT = process.env.PORT || 5001;
 
+// ── Production Secrets Validation ─────────────────────────────────────────────
+if (process.env.NODE_ENV === 'production') {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    logger.error('Security', 'INSUFFICIENT_SECRET', new Error('JWT_SECRET must be at least 32 characters in production'));
+    process.exit(1);
+  }
+}
+
 // ── Core middleware ───────────────────────────────────────────────────────────
 app.use(helmet());
+
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173,http://127.0.0.1:5173')
+  .split(',')
+  .map(o => o.trim())
+  .filter(Boolean);
+
 app.use(cors({
-  origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
+  origin: (origin, callback) => {
+    // Allow non-browser requests (no origin header, like curl or tests)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+      return callback(null, true);
+    }
+    callback(new Error(`Origin ${origin} not permitted by CORS policy`));
+  },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true,
@@ -70,17 +93,24 @@ app.use((_req, res) => {
 
 // ── Global error handler ──────────────────────────────────────────────────────
 // eslint-disable-next-line no-unused-vars
-app.use((err, _req, res, _next) => {
-  const status = err.status || 500;
-  const code   = err.code   || 'INTERNAL_ERROR';
+app.use((err, req, res, _next) => {
+  const status = err.status || err.statusCode || 500;
+  const code   = err.code   || err.errorCode  || 'INTERNAL_ERROR';
 
-  if (status >= 500) {
-    console.error(`[ERROR] ${code}: ${err.message}`, err.stack || '');
-  }
+  logger.error('Express', code, err, {
+    path: req.originalUrl,
+    method: req.method,
+    status,
+  });
+
+  const isProduction = process.env.NODE_ENV === 'production';
+  const clientMessage = (status >= 500 && isProduction)
+    ? 'An unexpected internal server error occurred.'
+    : (err.message || 'Internal server error');
 
   res.status(status).json({
     ok:    false,
-    error: err.message || 'Internal server error',
+    error: clientMessage,
     code,
   });
 });
@@ -89,10 +119,36 @@ app.use((err, _req, res, _next) => {
 connectDB();
 
 // ── Start server ──────────────────────────────────────────────────────────────
-app.listen(PORT, '0.0.0.0', () => {
+const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`\n🚀  AIRWISE backend  →  http://localhost:${PORT}`);
   console.log(`    OpenAQ key:       ${process.env.OPENAQ_API_KEY     ? '✅ set' : '❌ missing (AQI will not work)'}`);
   console.log(`    OpenWeather key:  ${process.env.OPENWEATHER_API_KEY ? '✅ set' : '❌ missing (weather will not work)'}`);
   console.log(`    Gemini key:       ${process.env.GEMINI_API_KEY      ? '✅ set' : '❌ missing (AI features disabled)'}`);
   console.log(`    MongoDB:          ${process.env.MONGODB_URI        ? '✅ configured' : '❌ not set'}\n`);
 });
+
+// ── Graceful Shutdown ────────────────────────────────────────────────────────
+function gracefulShutdown(signal) {
+  logger.info('Process', 'SHUTDOWN_SIGNAL_RECEIVED', { signal });
+  server.close(async () => {
+    logger.info('Express', 'HTTP_SERVER_CLOSED');
+    try {
+      if (mongoose.connection.readyState === 1) {
+        await mongoose.connection.close(false);
+        logger.info('MongoDB', 'CONNECTION_CLOSED_CLEANLY');
+      }
+    } catch (dbErr) {
+      logger.error('MongoDB', 'SHUTDOWN_ERROR', dbErr);
+    }
+    process.exit(0);
+  });
+
+  // Force exit if cleanup hangs
+  setTimeout(() => {
+    logger.warn('Process', 'SHUTDOWN_TIMED_OUT', { message: 'Forcefully terminating process' });
+    process.exit(1);
+  }, 10000).unref();
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT',  () => gracefulShutdown('SIGINT'));

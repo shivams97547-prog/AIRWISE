@@ -16,13 +16,13 @@ import { asyncHandler, AppError } from '../utils/errors.js';
 import User from '../models/User.js';
 import { protect } from '../middleware/auth.js';
 import { isDbConnected } from '../utils/db.js';
+import { JWT_SECRET, JWT_EXPIRES_IN } from '../config/jwt.js';
 
 const router = Router();
 
 function signToken(id) {
-  const secret = process.env.JWT_SECRET || 'airwise_dev_fallback_secret_never_use_in_prod';
-  return jwt.sign({ id }, secret, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  return jwt.sign({ id }, JWT_SECRET, {
+    expiresIn: JWT_EXPIRES_IN,
   });
 }
 
@@ -42,8 +42,11 @@ router.post(
     if (!name || !email || !password) {
       throw new AppError('Name, email and password are required.', 400, 'VALIDATION_ERROR');
     }
-    if (password.length < 6) {
+    if (typeof password !== 'string' || password.length < 6) {
       throw new AppError('Password must be at least 6 characters.', 400, 'VALIDATION_ERROR');
+    }
+    if (password.length > 128) {
+      throw new AppError('Password cannot exceed 128 characters.', 400, 'VALIDATION_ERROR');
     }
 
     const existing = await User.findOne({ email: email.toLowerCase().trim() });

@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { AppError } from '../utils/errors.js';
 import User from '../models/User.js';
+import { JWT_SECRET } from '../config/jwt.js';
 
 export async function protect(req, res, next) {
   try {
@@ -9,7 +10,7 @@ export async function protect(req, res, next) {
       return next(new AppError('Not authenticated. Please log in.', 401, 'UNAUTHENTICATED'));
     }
     const token = auth.split(' ')[1];
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, JWT_SECRET);
     const user = await User.findById(decoded.id).select('-password');
     if (!user) {
       return next(new AppError('User no longer exists.', 401, 'UNAUTHENTICATED'));
