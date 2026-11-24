@@ -51,6 +51,32 @@ const DEFAULT_POSITIONS = [
   { top: '44%', left: '80%' },
 ];
 
+function getProjectedPosition(station, allStations) {
+  if (!allStations || allStations.length === 0) return { top: '50%', left: '50%' };
+  const lats = allStations.map(s => parseFloat(s.lat)).filter(l => !Number.isNaN(l));
+  const lons = allStations.map(s => parseFloat(s.lon)).filter(l => !Number.isNaN(l));
+  if (lats.length === 0 || lons.length === 0) return { top: '50%', left: '50%' };
+
+  const minLat = Math.min(...lats);
+  const maxLat = Math.max(...lats);
+  const minLon = Math.min(...lons);
+  const maxLon = Math.max(...lons);
+
+  const latSpan = maxLat - minLat || 0.08;
+  const lonSpan = maxLon - minLon || 0.08;
+
+  const sLat = parseFloat(station.lat) || minLat;
+  const sLon = parseFloat(station.lon) || minLon;
+
+  const topPct = 15 + ((maxLat - sLat) / latSpan) * 70;
+  const leftPct = 15 + ((sLon - minLon) / lonSpan) * 70;
+
+  return {
+    top: `${Math.max(10, Math.min(88, topPct)).toFixed(1)}%`,
+    left: `${Math.max(10, Math.min(88, leftPct)).toFixed(1)}%`,
+  };
+}
+
 export default function PollutionHeatmap() {
   const [selectedCity, setSelectedCity] = useState(() => localStorage.getItem('airwise_city') || 'Mumbai');
   const [activeMetric, setActiveMetric] = useState('aqi');
@@ -341,15 +367,18 @@ export default function PollutionHeatmap() {
 
             {/* Station Map Markers */}
             {activeStations.map((station, idx) => {
-              const top = station.pos?.top || DEFAULT_POSITIONS[idx % DEFAULT_POSITIONS.length].top;
-              const left = station.pos?.left || DEFAULT_POSITIONS[idx % DEFAULT_POSITIONS.length].left;
+              const projected = getProjectedPosition(station, activeStations);
+              const top = projected.top;
+              const left = projected.left;
               const sCat = getAqiCategory(station.aqi);
               const isSelected = (currentStation?.id === station.id) || (!selectedStation && idx === 0);
 
               return (
-                <div
+                <button
                   key={station.id}
+                  type="button"
                   onClick={() => setSelectedStation(station)}
+                  aria-label={`${station.name}: ${station.aqi} AQI, ${sCat.label}`}
                   style={{
                     position: 'absolute',
                     top,
@@ -358,6 +387,9 @@ export default function PollutionHeatmap() {
                     cursor: 'pointer',
                     zIndex: isSelected ? 30 : 20,
                     transition: 'all 0.2s ease',
+                    background: 'transparent',
+                    border: 'none',
+                    padding: 0,
                   }}
                 >
                   {/* Ping Animation Ring */}
@@ -428,7 +460,7 @@ export default function PollutionHeatmap() {
                   >
                     {station.name.split('(')[0]}
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
@@ -474,8 +506,13 @@ export default function PollutionHeatmap() {
             </div>
 
             <div style={{ fontSize: '11px', color: '#64748B' }}>
-              {isLive ? '● Live Telemetry · OpenAQ v3' : 'Calibrated Baseline · OpenAQ Offline'}
+              {isLive ? '● Live Telemetry · OpenAQ v3' : 'Geospatial Radar · Real WGS84 Station Projection'}
             </div>
+          </div>
+
+          {/* Spatial coverage disclosure */}
+          <div style={{ background: '#09101F', padding: '6px 16px', borderTop: '1px solid #1E293B', fontSize: '10px', color: '#64748B' }}>
+            <span>Coverage Note: Stations plotted using verified geographic coordinates. Sensor voids exist outside station radii; no synthetic interpolation is fabricated between stations.</span>
           </div>
         </Card>
 

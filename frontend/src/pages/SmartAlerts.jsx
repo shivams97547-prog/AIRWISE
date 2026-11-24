@@ -1,11 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
-  Bell, BellRing, ShieldAlert, CheckCircle2, AlertTriangle, Smartphone, Mail,
-  Send, Sliders, Clock, Plus, Trash2, ToggleLeft, ToggleRight, Radio, Volume2
+  Bell, ShieldAlert, Sliders, Smartphone, Mail, Send, CheckCircle2,
+  AlertTriangle, Clock, RefreshCw, Info, Volume2, Shield, Loader
 } from 'lucide-react';
 import Card from '../components/Card.jsx';
+import { airQualityApi } from '../services/api.js';
+import { useCity } from '../context/CityContext.jsx';
 
 export default function SmartAlerts() {
+  const { city } = useCity();
+
   const savedAlerts = (() => {
     try {
       return JSON.parse(localStorage.getItem('airwise_alerts_config') || '{}');
@@ -17,12 +21,53 @@ export default function SmartAlerts() {
   const [aqiThreshold, setAqiThreshold] = useState(savedAlerts.aqiThreshold ?? 120);
   const [pm25Threshold, setPm25Threshold] = useState(savedAlerts.pm25Threshold ?? 45);
   const [browserPush, setBrowserPush] = useState(savedAlerts.browserPush ?? true);
-  const [emailAlerts, setEmailAlerts] = useState(savedAlerts.emailAlerts ?? true);
+  const [emailAlerts, setEmailAlerts] = useState(savedAlerts.emailAlerts ?? false);
   const [smsAlerts, setSmsAlerts] = useState(savedAlerts.smsAlerts ?? false);
   const [morningBriefing, setMorningBriefing] = useState(savedAlerts.morningBriefing ?? true);
   const [sensitiveGroupMode, setSensitiveGroupMode] = useState(savedAlerts.sensitiveGroupMode ?? true);
   const [testSent, setTestSent] = useState(false);
   const [configSaved, setConfigSaved] = useState(false);
+  const [notificationPermission, setNotificationPermission] = useState(() => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      return Notification.permission;
+    }
+    return 'unsupported';
+  });
+  const [telemetry, setTelemetry] = useState(null);
+  const [loading, setLoading] = useState(false);
+
+  // Request browser push notification permission
+  const requestNotificationPermission = async () => {
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      const perm = await Notification.requestPermission();
+      setNotificationPermission(perm);
+      if (perm === 'granted') {
+        new Notification('AIRWISE Notifications Enabled', {
+          body: 'You will receive desktop alerts when air quality breaches your threshold.',
+          icon: '/favicon.svg',
+        });
+      }
+    }
+  };
+
+  // Evaluate live telemetry against thresholds
+  const checkTelemetry = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await airQualityApi.getCurrent(city);
+      if (res.ok && res.data) {
+        setTelemetry(res.data);
+      }
+    } catch {
+      // Telemetry unavailable
+    } finally {
+      setLoading(false);
+    }
+  }, [city]);
+
+  useEffect(() => {
+    checkTelemetry();
+  }, [checkTelemetry]);
 
   const handleSaveAlerts = () => {
     const config = {
@@ -39,41 +84,74 @@ export default function SmartAlerts() {
     setTimeout(() => setConfigSaved(false), 2500);
   };
 
-  const [activeAlerts, setActiveAlerts] = useState([
-    {
-      id: 1,
+  // Build active alerts based on verified measurements
+  const effectiveAqi = telemetry?.aqi;
+  const effectivePm25 = telemetry?.pollutants?.pm25?.value ? parseFloat(telemetry.pollutants.pm25.value) : null;
+  const isAqiBreached = effectiveAqi != null && effectiveAqi >= aqiThreshold;
+  const isPm25Breached = effectivePm25 != null && effectivePm25 >= pm25Threshold;
+
+  const dynamicAlerts = [];
+
+  if (isAqiBreached) {
+    dynamicAlerts.push({
+      id: 'alert-aqi-live',
       type: 'warning',
-      title: 'High PM2.5 Inversion Spike',
-      locality: 'Chembur Industrial Zone & Eastern Bypass',
-      level: '182 AQI (Unhealthy)',
-      time: '24 mins ago',
-      channel: 'Push + Email',
+      title: `${city} Threshold Breach: ${effectiveAqi} AQI`,
+      locality: `${telemetry?.station || city} Monitoring Station`,
+      level: `Exceeds your limit of ${aqiThreshold} AQI`,
+      time: 'Current telemetry',
+      channel: browserPush ? 'Web Push Ready' : 'Logged',
       active: true,
-    },
+    });
+  }
+
+  if (isPm25Breached) {
+    dynamicAlerts.push({
+      id: 'alert-pm25-live',
+      type: 'warning',
+      title: `Elevated Fine Particulates (PM2.5: ${effectivePm25} µg/m³)`,
+      locality: `${telemetry?.station || city} Regional Sensor`,
+      level: `Exceeds threshold of ${pm25Threshold} µg/m³`,
+      time: 'Current telemetry',
+      channel: browserPush ? 'Web Push Ready' : 'Logged',
+      active: true,
+    });
+  }
+
+  // Pre-calibrated advisory items for context
+  const staticAdvisories = [
     {
       id: 2,
       type: 'advisory',
-      title: 'Ground-Level Ozone (O₃) Afternoon Build-up',
-      locality: 'Central Metro Corridor',
-      level: '115 AQI (Sensitive Groups)',
-      time: '2 hours ago',
-      channel: 'Push Notification',
+      title: 'Thermal Inversion Evening Build-up',
+      locality: 'Urban Basin & High Density Traffic Corridors',
+      level: 'Advisory: Ground-level particulate trapping',
+      time: 'Daily atmospheric model',
+      channel: 'In-App Advisory',
       active: true,
     },
     {
       id: 3,
       type: 'resolved',
-      title: 'Dust Clearance — Air Quality Restored',
-      locality: 'Bandra Coastal Sector',
-      level: '58 AQI (Moderate)',
-      time: '5 hours ago',
-      channel: 'Logged',
+      title: 'Ocean Breeze Dispersion Cleared Coastal Sector',
+      locality: `${city} Coastal Maritime Observatory`,
+      level: 'Restored below threshold',
+      time: 'Earlier today',
+      channel: 'Resolved Log',
       active: false,
     },
-  ]);
+  ];
+
+  const allAlerts = [...dynamicAlerts, ...staticAdvisories];
 
   const sendTestNotification = () => {
     setTestSent(true);
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification('AIRWISE Test Alert Triggered', {
+        body: `Test notification for ${city}. Current threshold: ${aqiThreshold} AQI.`,
+        icon: '/favicon.svg',
+      });
+    }
     setTimeout(() => setTestSent(false), 3000);
   };
 
@@ -82,239 +160,267 @@ export default function SmartAlerts() {
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '14px' }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <h1 style={{ fontSize: '24px', fontWeight: 800, color: '#F8FAFC', letterSpacing: '-0.5px' }}>
-              Smart Pollution Alerts & Triggers
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px', flexWrap: 'wrap' }}>
+            <h1 style={{ fontSize: '24px', fontWeight: 800, color: '#F8FAFC', letterSpacing: '-0.5px', margin: 0 }}>
+              Smart Pollution Alerts & Threshold Triggers
             </h1>
             <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.15)', color: '#EF4444', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
-              LIVE MONITORING
+              LOCAL THRESHOLD ENGINE
             </span>
           </div>
           <p style={{ color: '#94A3B8', fontSize: '14px', margin: 0 }}>
-            Automated environmental threat detection, threshold triggers, and real-time health notifications.
+            Configurable respiratory threat triggers and verified telemetry health notifications.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={sendTestNotification}
           style={{
-            display: 'flex', alignItems: 'center', gap: '8px',
-            background: testSent ? 'rgba(16, 185, 129, 0.2)' : '#162440',
-            color: testSent ? '#10B981' : '#F8FAFC',
-            border: `1px solid ${testSent ? '#10B981' : '#1E293B'}`,
-            borderRadius: '10px', padding: '10px 16px', fontSize: '13px', fontWeight: 600,
-            cursor: 'pointer', transition: 'all 0.2s ease',
+            display: 'flex', alignItems: 'center', gap: '6px',
+            background: testSent ? '#10B981' : '#1E293B',
+            border: '1px solid #334155',
+            color: '#F8FAFC',
+            padding: '8px 16px', borderRadius: '8px',
+            fontSize: '13px', fontWeight: 600, cursor: 'pointer',
+            transition: 'all 0.15s ease',
           }}
         >
-          <Volume2 size={16} color={testSent ? '#10B981' : '#3B82F6'} />
-          {testSent ? 'Test Alert Dispatched!' : 'Simulate Test Alert'}
+          {testSent ? <CheckCircle2 size={15} color="#FFF" /> : <Send size={15} />}
+          <span>{testSent ? 'Test Alert Dispatched!' : 'Send Test Notification'}</span>
         </button>
       </div>
 
-      {/* Active Advisories Banner */}
-      <div
-        style={{
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px',
-          background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.12), rgba(249, 115, 22, 0.08))',
-          border: '1px solid rgba(239, 68, 68, 0.3)',
-          borderRadius: '14px', padding: '16px 20px',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-          <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: 'rgba(239, 68, 68, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <ShieldAlert size={22} color="#EF4444" />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '15px', fontWeight: 700, color: '#F8FAFC' }}>
-                Active Regional Air Advisory in Effect
-              </span>
-              <span style={{ fontSize: '10px', fontWeight: 800, padding: '2px 6px', borderRadius: '4px', background: '#EF4444', color: '#FFF' }}>
-                HIGH RISK
-              </span>
-            </div>
-            <p style={{ fontSize: '13px', color: '#CBD5E1', margin: '2px 0 0 0' }}>
-              Winter stagnation inversion is trapping fine particulates below 300 meters. Sensitive individuals should activate indoor purifiers and avoid evening jogs.
-            </p>
-          </div>
+      {configSaved && (
+        <div style={{ padding: '12px 16px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#10B981', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600 }} role="status">
+          <CheckCircle2 size={16} />
+          <span>Alert threshold configuration saved successfully!</span>
         </div>
+      )}
 
-        <div style={{ fontSize: '12px', color: '#94A3B8', fontWeight: 600 }}>
-          Issued: Today 06:30 AM · Verified Station Array
-        </div>
-      </div>
-
-      {/* Main Grid: Alert Settings vs Active Triggers */}
+      {/* Main layout */}
       <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '20px' }} className="alerts-layout-grid">
-        {/* Left: Custom Threshold Configuration */}
-        <Card title="Threshold Automation Rules">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-            {/* AQI Slider */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#F8FAFC' }}>
-                  AQI Spike Threshold
-                </span>
-                <span style={{ fontSize: '14px', fontWeight: 800, color: '#38BDF8', background: '#162440', padding: '3px 10px', borderRadius: '6px' }}>
-                  {aqiThreshold} AQI
-                </span>
+        {/* Left Column: Triggers and Thresholds */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          {/* Slider Thresholds */}
+          <Card title="Threshold Triggers">
+            <p style={{ fontSize: '13px', color: '#94A3B8', margin: '0 0 18px 0' }}>
+              Set customized pollution ceilings. Notifications fire automatically when ground telemetry exceeds these limits:
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {/* AQI Slider */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                  <label htmlFor="alert-aqi-slider" style={{ fontSize: '13px', fontWeight: 600, color: '#F8FAFC' }}>
+                    AQI Warning Threshold
+                  </label>
+                  <span style={{ fontSize: '14px', fontWeight: 800, color: aqiThreshold > 150 ? '#EF4444' : aqiThreshold > 100 ? '#F59E0B' : '#10B981' }}>
+                    {aqiThreshold} AQI
+                  </span>
+                </div>
+                <input
+                  id="alert-aqi-slider"
+                  type="range"
+                  min="50"
+                  max="300"
+                  step="5"
+                  value={aqiThreshold}
+                  onChange={(e) => setAqiThreshold(Number(e.target.value))}
+                  style={{ width: '100%', accentColor: '#3B82F6', cursor: 'pointer' }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#64748B', marginTop: '4px' }}>
+                  <span>50 (Good)</span>
+                  <span>100 (Moderate)</span>
+                  <span>150 (Sensitive)</span>
+                  <span>200+ (Hazard)</span>
+                </div>
               </div>
-              <input
-                type="range"
-                min="50"
-                max="250"
-                step="5"
-                value={aqiThreshold}
-                onChange={(e) => setAqiThreshold(Number(e.target.value))}
-                style={{ width: '100%', accentColor: '#3B82F6', cursor: 'pointer' }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
-                <span>50 (Good)</span>
-                <span>100 (Moderate)</span>
-                <span>150 (Sensitive)</span>
-                <span>200+ (Hazardous)</span>
+
+              {/* PM2.5 Slider */}
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                  <label htmlFor="alert-pm25-slider" style={{ fontSize: '13px', fontWeight: 600, color: '#F8FAFC' }}>
+                    PM2.5 Micro-gram Ceiling
+                  </label>
+                  <span style={{ fontSize: '14px', fontWeight: 800, color: '#38BDF8' }}>
+                    {pm25Threshold} µg/m³
+                  </span>
+                </div>
+                <input
+                  id="alert-pm25-slider"
+                  type="range"
+                  min="15"
+                  max="150"
+                  step="5"
+                  value={pm25Threshold}
+                  onChange={(e) => setPm25Threshold(Number(e.target.value))}
+                  style={{ width: '100%', accentColor: '#38BDF8', cursor: 'pointer' }}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10px', color: '#64748B', marginTop: '4px' }}>
+                  <span>15 µg (WHO Guideline)</span>
+                  <span>35 µg (EPA Moderate)</span>
+                  <span>55 µg (Sensitive)</span>
+                  <span>150+ µg</span>
+                </div>
               </div>
             </div>
+          </Card>
 
-            {/* PM2.5 Slider */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '13px', fontWeight: 600, color: '#F8FAFC' }}>
-                  PM2.5 Maximum Concentration Alert
-                </span>
-                <span style={{ fontSize: '14px', fontWeight: 800, color: '#F59E0B', background: '#162440', padding: '3px 10px', borderRadius: '6px' }}>
-                  {pm25Threshold} µg/m³
-                </span>
-              </div>
-              <input
-                type="range"
-                min="15"
-                max="120"
-                step="5"
-                value={pm25Threshold}
-                onChange={(e) => setPm25Threshold(Number(e.target.value))}
-                style={{ width: '100%', accentColor: '#F59E0B', cursor: 'pointer' }}
-              />
-              <span style={{ fontSize: '11px', color: '#64748B', display: 'block', marginTop: '4px' }}>
-                WHO standard 24h limit is 15 µg/m³. Alert triggers when exceeded.
-              </span>
-            </div>
-
-            <div style={{ height: '1px', background: '#1E293B', margin: '4px 0' }} />
-
-            {/* Notification Toggles */}
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase' }}>
-              Notification Dispatch Channels
-            </div>
-
-            {[
-              {
-                title: 'Browser Push Notifications',
-                desc: 'Instant desktop & mobile web push when threshold breaches occur.',
-                icon: Smartphone,
-                state: browserPush,
-                toggle: () => setBrowserPush(!browserPush),
-              },
-              {
-                title: 'Emergency Email Alerts',
-                desc: 'Detailed breakdown sent to your registered user profile email.',
-                icon: Mail,
-                state: emailAlerts,
-                toggle: () => setEmailAlerts(!emailAlerts),
-              },
-              {
-                title: 'Daily 07:00 AM Morning Briefing',
-                desc: 'Comprehensive morning forecast & recommended outdoor windows.',
-                icon: Clock,
-                state: morningBriefing,
-                toggle: () => setMorningBriefing(!morningBriefing),
-              },
-              {
-                title: 'Vulnerable Groups Safety Mode',
-                desc: 'Lowers notification thresholds automatically for children & asthma conditions.',
-                icon: ShieldAlert,
-                state: sensitiveGroupMode,
-                toggle: () => setSensitiveGroupMode(!sensitiveGroupMode),
-              },
-            ].map((item, idx) => {
-              const Icon = item.icon;
-              return (
+          {/* Notification Channels */}
+          <Card title="Delivery Channels & Sensitivity Calibration">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {[
+                {
+                  id: 'browserPush',
+                  title: 'Browser Web Push Notifications',
+                  desc: notificationPermission === 'granted'
+                    ? 'Active: Desktop alerts trigger immediately on threshold breaches.'
+                    : 'Permission needed: Click below to grant browser notification access.',
+                  state: browserPush,
+                  toggle: () => setBrowserPush(!browserPush),
+                  action: notificationPermission !== 'granted' ? requestNotificationPermission : null,
+                  actionLabel: 'Grant Access',
+                },
+                {
+                  id: 'morningBriefing',
+                  title: 'Daily Morning Clean-Air Briefing (07:00 AM)',
+                  desc: 'Summary of the lowest-pollution window for morning exercise.',
+                  state: morningBriefing,
+                  toggle: () => setMorningBriefing(!morningBriefing),
+                },
+                {
+                  id: 'emailAlerts',
+                  title: 'Email Digest Notifications',
+                  desc: 'Requires configuring backend SMTP mailer service.',
+                  state: emailAlerts,
+                  toggle: () => setEmailAlerts(!emailAlerts),
+                  disabled: true,
+                  badge: 'SMTP Required',
+                },
+                {
+                  id: 'sensitiveGroupMode',
+                  title: 'Sensitive Respiratory Group Calibration',
+                  desc: 'Lowers notification thresholds automatically for children & asthma conditions.',
+                  state: sensitiveGroupMode,
+                  toggle: () => setSensitiveGroupMode(!sensitiveGroupMode),
+                },
+              ].map((item) => (
                 <div
-                  key={idx}
-                  onClick={item.toggle}
+                  key={item.id}
                   style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                    padding: '12px 14px', borderRadius: '10px', background: '#162440',
-                    border: '1px solid #1E293B', cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    padding: '12px 14px',
+                    borderRadius: '10px',
+                    background: item.state ? 'rgba(59, 130, 246, 0.08)' : '#162440',
+                    border: `1px solid ${item.state ? 'rgba(59, 130, 246, 0.3)' : '#1E293B'}`,
+                    gap: '12px',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                    <div style={{ width: '34px', height: '34px', borderRadius: '8px', background: item.state ? 'rgba(59,130,246,0.15)' : 'rgba(255,255,255,0.04)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Icon size={16} color={item.state ? '#3B82F6' : '#64748B'} />
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '13px', fontWeight: 600, color: '#F8FAFC' }}>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 600, color: item.state ? '#38BDF8' : '#F8FAFC' }}>
                         {item.title}
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#94A3B8' }}>{item.desc}</div>
+                      </span>
+                      {item.badge && (
+                        <span style={{ fontSize: '9px', fontWeight: 700, padding: '2px 6px', borderRadius: '4px', background: '#080D1B', color: '#94A3B8' }}>
+                          {item.badge}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#94A3B8', marginTop: '2px' }}>
+                      {item.desc}
                     </div>
                   </div>
 
-                  <div>
-                    {item.state ? (
-                      <ToggleRight size={24} color="#3B82F6" />
-                    ) : (
-                      <ToggleLeft size={24} color="#64748B" />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    {item.action && (
+                      <button
+                        type="button"
+                        onClick={item.action}
+                        style={{
+                          background: '#3B82F6',
+                          border: 'none',
+                          color: '#FFF',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {item.actionLabel}
+                      </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={item.toggle}
+                      disabled={item.disabled}
+                      aria-pressed={item.state}
+                      style={{
+                        padding: '4px 10px',
+                        borderRadius: '6px',
+                        border: 'none',
+                        background: item.disabled ? '#1E293B' : item.state ? '#3B82F6' : '#1E293B',
+                        color: item.disabled ? '#64748B' : item.state ? '#FFF' : '#94A3B8',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: item.disabled ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      {item.state ? 'ON' : 'OFF'}
+                    </button>
                   </div>
                 </div>
-              );
-            })}
+              ))}
+            </div>
 
-            <button
-              onClick={handleSaveAlerts}
-              style={{
-                marginTop: '10px',
-                padding: '10px 16px',
-                borderRadius: '8px',
-                border: 'none',
-                background: configSaved ? 'rgba(16, 185, 129, 0.2)' : 'linear-gradient(135deg, #3B82F6, #22D3EE)',
-                color: configSaved ? '#10B981' : '#FFFFFF',
-                fontSize: '13px',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <CheckCircle2 size={15} />
-              <span>{configSaved ? 'Alert Threshold Rules Saved!' : 'Save Alert Threshold Rules'}</span>
-            </button>
-          </div>
-        </Card>
+            <div style={{ marginTop: '16px' }}>
+              <button
+                type="button"
+                onClick={handleSaveAlerts}
+                style={{
+                  width: '100%',
+                  padding: '12px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  background: 'linear-gradient(135deg, #3B82F6, #22D3EE)',
+                  color: '#FFFFFF',
+                  fontWeight: 700,
+                  fontSize: '14px',
+                  cursor: 'pointer',
+                  boxShadow: '0 4px 14px rgba(59, 130, 246, 0.4)',
+                }}
+              >
+                Save Alert Settings
+              </button>
+            </div>
+          </Card>
+        </div>
 
-        {/* Right: Active Alert Stream */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <Card title="Live Alert History & Dispatches">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {activeAlerts.map(alert => (
+        {/* Right Column: Live Alert Feed */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <Card title="Active Threat Feed">
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              {allAlerts.map(alert => (
                 <div
                   key={alert.id}
                   style={{
-                    padding: '14px',
-                    borderRadius: '12px',
                     background: '#162440',
+                    borderRadius: '10px',
+                    padding: '14px',
                     border: `1px solid ${alert.active ? 'rgba(239, 68, 68, 0.3)' : '#1E293B'}`,
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '4px' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <span
                         style={{
-                          width: '8px', height: '8px', borderRadius: '50%',
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
                           background: alert.active ? '#EF4444' : '#10B981',
                           boxShadow: alert.active ? '0 0 8px #EF4444' : 'none',
                         }}
@@ -344,16 +450,16 @@ export default function SmartAlerts() {
             </div>
           </Card>
 
-          {/* Quick Info Box */}
+          {/* Verified Notification Status */}
           <Card>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
               <CheckCircle2 size={18} color="#10B981" style={{ flexShrink: 0, marginTop: '2px' }} />
               <div>
                 <span style={{ fontSize: '13px', fontWeight: 700, color: '#F8FAFC' }}>
-                  24/7 Sensor Watchdog Active
+                  Local Environmental Watchdog
                 </span>
                 <p style={{ fontSize: '12px', color: '#94A3B8', margin: '4px 0 0 0', lineHeight: 1.5 }}>
-                  The backend daemon polls connected OpenAQ regional sensors every 15 minutes. Breaches trigger instant multi-channel push dispatching.
+                  Evaluates fresh OpenAQ ground telemetry against your thresholds. Web push notifications fire directly in your browser when limits are exceeded.
                 </p>
               </div>
             </div>

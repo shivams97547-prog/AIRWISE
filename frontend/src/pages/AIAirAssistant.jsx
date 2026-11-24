@@ -1,7 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, User, Lightbulb, Loader, WifiOff, Info, Sparkles, RefreshCw, Trash2 } from 'lucide-react';
+import { Send, Bot, User, Lightbulb, Loader, WifiOff, Info, Sparkles, RefreshCw, Trash2, MapPin } from 'lucide-react';
 import Card from '../components/Card.jsx';
-import { aiApi, healthApi } from '../services/api.js';
+import { aiApi, healthApi, airQualityApi, weatherApi } from '../services/api.js';
+import { useCity } from '../context/CityContext.jsx';
 
 const PROMPT_SUGGESTIONS = [
   'What does a PM2.5 reading of 55 µg/m³ mean for my respiratory health?',

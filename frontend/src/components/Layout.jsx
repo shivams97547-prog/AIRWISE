@@ -3,9 +3,12 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, MapPin, Layers, Navigation, Sun, Bot, Bell, Award,
   Wind, Leaf, BarChart2, User, Menu, X, Search, RefreshCw, Shield,
-  ChevronDown, ExternalLink, Sparkles, Activity
+  ChevronDown, ExternalLink, Sparkles, Activity, LogIn, LogOut
 } from 'lucide-react';
 import { healthApi } from '../services/api.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useCity } from '../context/CityContext.jsx';
+import AuthModal from './AuthModal.jsx';
 
 const navSections = [
   {
@@ -39,7 +42,8 @@ const navSections = [
 
 export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [currentCity, setCurrentCity] = useState(() => localStorage.getItem('airwise_city') || 'Mumbai');
+  const { city: currentCity, setCity } = useCity();
+  const { user, isAuthenticated, logout, openAuth } = useAuth();
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [systemHealth, setSystemHealth] = useState(null);
   const location = useLocation();
@@ -58,11 +62,7 @@ export default function Layout() {
   }, []);
 
   const handleCityChange = (e) => {
-    const newCity = e.target.value;
-    setCurrentCity(newCity);
-    localStorage.setItem('airwise_city', newCity);
-    // Dispatch a custom event so pages can react immediately
-    window.dispatchEvent(new CustomEvent('airwise_city_changed', { detail: newCity }));
+    setCity(e.target.value);
   };
 
   const handleGlobalRefresh = () => {
@@ -462,40 +462,86 @@ export default function Layout() {
               />
             </NavLink>
 
-            {/* User Profile avatar */}
-            <NavLink
-              to="/profile"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                textDecoration: 'none',
-                background: '#111B30',
-                border: '1px solid #1E293B',
-                borderRadius: '10px',
-                padding: '4px 10px 4px 6px',
-              }}
-            >
-              <div
+            {/* User Profile / Auth Button */}
+            {isAuthenticated ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <NavLink
+                  to="/profile"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    textDecoration: 'none',
+                    background: '#111B30',
+                    border: '1px solid #1E293B',
+                    borderRadius: '10px',
+                    padding: '4px 10px 4px 6px',
+                  }}
+                  title="View user profile"
+                >
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      borderRadius: '8px',
+                      background: 'linear-gradient(135deg, #3B82F6, #22D3EE)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: '#FFFFFF',
+                    }}
+                  >
+                    {user?.name ? user.name.slice(0, 2).toUpperCase() : 'AW'}
+                  </div>
+                  <span style={{ fontSize: '12px', fontWeight: 600, color: '#CBD5E1' }} className="hidden-mobile">
+                    {user?.name ? user.name.split(' ')[0] : 'Profile'}
+                  </span>
+                </NavLink>
+
+                <button
+                  onClick={logout}
+                  title="Sign out"
+                  style={{
+                    background: '#111B30',
+                    border: '1px solid #1E293B',
+                    borderRadius: '10px',
+                    width: '36px',
+                    height: '36px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#94A3B8',
+                    cursor: 'pointer',
+                  }}
+                  aria-label="Sign out"
+                >
+                  <LogOut size={15} />
+                </button>
+              </div>
+            ) : (
+              <button
+                onClick={() => openAuth('login')}
                 style={{
-                  width: '28px',
-                  height: '28px',
-                  borderRadius: '8px',
-                  background: 'linear-gradient(135deg, #3B82F6, #22D3EE)',
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'center',
+                  gap: '6px',
+                  background: 'linear-gradient(135deg, #3B82F6, #22D3EE)',
+                  border: 'none',
+                  borderRadius: '10px',
+                  padding: '7px 14px',
+                  color: '#FFFFFF',
                   fontSize: '12px',
                   fontWeight: 700,
-                  color: '#FFFFFF',
+                  cursor: 'pointer',
+                  boxShadow: '0 2px 10px rgba(59, 130, 246, 0.3)',
                 }}
               >
-                SK
-              </div>
-              <span style={{ fontSize: '12px', fontWeight: 600, color: '#CBD5E1' }} className="hidden-mobile">
-                Shivam
-              </span>
-            </NavLink>
+                <LogIn size={14} />
+                <span>Sign In</span>
+              </button>
+            )}
           </div>
         </header>
 
@@ -504,6 +550,9 @@ export default function Layout() {
           <Outlet />
         </main>
       </div>
+
+      {/* Authentication Modal */}
+      <AuthModal />
 
       <style>{`
         @keyframes spin {

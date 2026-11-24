@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import {
   User, MapPin, Globe, Bell, Shield, CheckCircle2, Sliders, Key,
-  HeartPulse, Activity, AlertCircle, RefreshCw, Smartphone
+  HeartPulse, Activity, AlertCircle, RefreshCw, Smartphone, LogIn, Cloud, Database
 } from 'lucide-react';
 import Card from '../components/Card.jsx';
 import { healthApi, authApi } from '../services/api.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import { useCity } from '../context/CityContext.jsx';
 
 function getStatusBadge(status) {
   switch (status) {
@@ -47,6 +49,9 @@ function getStatusBadge(status) {
 }
 
 export default function UserProfile() {
+  const { user, isAuthenticated, openAuth } = useAuth();
+  const { city: defaultCity, setCity: setDefaultCity } = useCity();
+
   const savedProfile = (() => {
     try {
       return JSON.parse(localStorage.getItem('airwise_user_profile') || '{}');
@@ -55,23 +60,39 @@ export default function UserProfile() {
     }
   })();
 
-  const [name, setName] = useState(savedProfile.name || 'Shivam Kumar');
-  const [email, setEmail] = useState(savedProfile.email || 'shivam@airwise.app');
-  const [defaultCity, setDefaultCity] = useState(() => savedProfile.defaultCity || localStorage.getItem('airwise_city') || 'Mumbai');
-  const [unitSystem, setUnitSystem] = useState(savedProfile.unitSystem || 'metric');
-  const [aqiStandard, setAqiStandard] = useState(savedProfile.aqiStandard || 'usepa');
+  const [name, setName] = useState(() => user?.name || savedProfile.name || 'Shivam Kumar');
+  const [email, setEmail] = useState(() => user?.email || savedProfile.email || 'shivam@airwise.app');
+  const [unitSystem, setUnitSystem] = useState(() => user?.environmentalProfile?.unitSystem || savedProfile.unitSystem || 'metric');
+  const [aqiStandard, setAqiStandard] = useState(() => user?.environmentalProfile?.aqiStandard || savedProfile.aqiStandard || 'in_cpcb');
 
   // Health risk toggles
-  const [hasAsthma, setHasAsthma] = useState(savedProfile.hasAsthma ?? false);
-  const [hasAllergies, setHasAllergies] = useState(savedProfile.hasAllergies ?? true);
-  const [hasChildren, setHasChildren] = useState(savedProfile.hasChildren ?? false);
-  const [hasSeniors, setHasSeniors] = useState(savedProfile.hasSeniors ?? false);
+  const [hasAsthma, setHasAsthma] = useState(() => user?.environmentalProfile?.hasAsthma ?? savedProfile.hasAsthma ?? false);
+  const [hasAllergies, setHasAllergies] = useState(() => user?.environmentalProfile?.hasAllergies ?? savedProfile.hasAllergies ?? true);
+  const [hasChildren, setHasChildren] = useState(() => user?.environmentalProfile?.hasChildren ?? savedProfile.hasChildren ?? false);
+  const [hasSeniors, setHasSeniors] = useState(() => user?.environmentalProfile?.hasSeniors ?? savedProfile.hasSeniors ?? false);
 
   const [saved, setSaved] = useState(false);
+  const [cloudSynced, setCloudSynced] = useState(false);
   const [testingApis, setTestingApis] = useState(false);
   const [diagnostics, setDiagnostics] = useState(null);
   const [diagnosticsError, setDiagnosticsError] = useState(null);
   const [lastChecked, setLastChecked] = useState(null);
+
+  useEffect(() => {
+    if (user) {
+      if (user.name) setName(user.name);
+      if (user.email) setEmail(user.email);
+      if (user.defaultCity) setDefaultCity(user.defaultCity);
+      if (user.environmentalProfile) {
+        if (user.environmentalProfile.hasAsthma != null) setHasAsthma(user.environmentalProfile.hasAsthma);
+        if (user.environmentalProfile.hasAllergies != null) setHasAllergies(user.environmentalProfile.hasAllergies);
+        if (user.environmentalProfile.hasChildren != null) setHasChildren(user.environmentalProfile.hasChildren);
+        if (user.environmentalProfile.hasSeniors != null) setHasSeniors(user.environmentalProfile.hasSeniors);
+        if (user.environmentalProfile.unitSystem) setUnitSystem(user.environmentalProfile.unitSystem);
+        if (user.environmentalProfile.aqiStandard) setAqiStandard(user.environmentalProfile.aqiStandard);
+      }
+    }
+  }, [user, setDefaultCity]);
 
   useEffect(() => {
     healthApi.check()
@@ -123,7 +144,7 @@ export default function UserProfile() {
     setTimeout(() => setSaved(false), 2500);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     const profile = {
       name,
       email,
@@ -136,25 +157,31 @@ export default function UserProfile() {
       hasSeniors,
     };
     localStorage.setItem('airwise_user_profile', JSON.stringify(profile));
-    localStorage.setItem('airwise_city', defaultCity);
-    window.dispatchEvent(new CustomEvent('airwise_city_changed', { detail: defaultCity }));
+    setDefaultCity(defaultCity);
 
-    if (localStorage.getItem('airwise_token')) {
-      authApi.updateProfile({
-        name,
-        defaultCity,
-        environmentalProfile: {
-          hasAsthma,
-          hasAllergies,
-          hasChildren,
-          hasSeniors,
-          unitSystem,
-          aqiStandard,
-        },
-      }).catch(() => {});
-    }
     setSaved(true);
-    setTimeout(() => setSaved(false), 2500);
+    setCloudSynced(false);
+
+    if (isAuthenticated) {
+      try {
+        await authApi.updateProfile({
+          name,
+          defaultCity,
+          environmentalProfile: {
+            hasAsthma,
+            hasAllergies,
+            hasChildren,
+            hasSeniors,
+            unitSystem,
+            aqiStandard,
+          },
+        });
+        setCloudSynced(true);
+      } catch {
+        // Fallback gracefully if database offline
+      }
+    }
+    setTimeout(() => setSaved(false), 3000);
   };
 
   return (
@@ -174,10 +201,79 @@ export default function UserProfile() {
         </p>
       </div>
 
+      {/* Account Status Banner */}
+      <Card>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                background: isAuthenticated ? 'rgba(16, 185, 129, 0.15)' : 'rgba(59, 130, 246, 0.15)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: isAuthenticated ? '#10B981' : '#3B82F6',
+              }}
+            >
+              {isAuthenticated ? <Database size={20} /> : <User size={20} />}
+            </div>
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span style={{ fontSize: '15px', fontWeight: 700, color: '#F8FAFC' }}>
+                  {isAuthenticated ? `Cloud Profile (${user?.email || email})` : 'Local Profile (Guest Mode)'}
+                </span>
+                <span
+                  style={{
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '20px',
+                    background: isAuthenticated ? 'rgba(16, 185, 129, 0.15)' : '#162440',
+                    color: isAuthenticated ? '#10B981' : '#94A3B8',
+                    border: `1px solid ${isAuthenticated ? 'rgba(16, 185, 129, 0.3)' : '#1E293B'}`,
+                  }}
+                >
+                  {isAuthenticated ? 'MongoDB Connected' : 'Stored in Browser'}
+                </span>
+              </div>
+              <p style={{ fontSize: '12px', color: '#94A3B8', margin: '2px 0 0 0' }}>
+                {isAuthenticated
+                  ? 'Your profile preferences are synchronized with your MongoDB cloud database.'
+                  : 'Preferences are saved locally in your browser. Sign in to synchronize across devices.'}
+              </p>
+            </div>
+          </div>
+
+          {!isAuthenticated && (
+            <button
+              onClick={() => openAuth('login')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                background: 'linear-gradient(135deg, #3B82F6, #22D3EE)',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '9px 16px',
+                color: '#FFF',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <LogIn size={15} />
+              <span>Sign In / Register</span>
+            </button>
+          )}
+        </div>
+      </Card>
+
       {saved && (
         <div style={{ padding: '12px 16px', borderRadius: '10px', background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#10B981', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600 }}>
           <CheckCircle2 size={16} />
-          <span>Profile & city preferences saved successfully!</span>
+          <span>Profile preferences saved! {cloudSynced ? 'Synchronized to MongoDB cloud.' : ''}</span>
         </div>
       )}
 
@@ -189,10 +285,11 @@ export default function UserProfile() {
           <Card title="Personal Information">
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', marginBottom: '6px' }}>
+                <label htmlFor="profile-fullname" style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', marginBottom: '6px' }}>
                   Full Name
                 </label>
                 <input
+                  id="profile-fullname"
                   type="text"
                   value={name}
                   onChange={e => setName(e.target.value)}
@@ -206,10 +303,11 @@ export default function UserProfile() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', marginBottom: '6px' }}>
+                <label htmlFor="profile-email" style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', marginBottom: '6px' }}>
                   Email Address
                 </label>
                 <input
+                  id="profile-email"
                   type="email"
                   value={email}
                   onChange={e => setEmail(e.target.value)}
@@ -223,10 +321,11 @@ export default function UserProfile() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', marginBottom: '6px' }}>
+                <label htmlFor="profile-city" style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', marginBottom: '6px' }}>
                   Default Monitoring City
                 </label>
                 <select
+                  id="profile-city"
                   value={defaultCity}
                   onChange={e => setDefaultCity(e.target.value)}
                   style={{
@@ -245,6 +344,52 @@ export default function UserProfile() {
                   <option value="Bengaluru">Bengaluru, India</option>
                 </select>
               </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label htmlFor="profile-units" style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', marginBottom: '6px' }}>
+                    Unit System
+                  </label>
+                  <select
+                    id="profile-units"
+                    value={unitSystem}
+                    onChange={e => setUnitSystem(e.target.value)}
+                    style={{
+                      width: '100%', boxSizing: 'border-box',
+                      background: '#162440', border: '1px solid #1E293B',
+                      borderRadius: '10px', padding: '10px 14px',
+                      color: '#F8FAFC', fontSize: '13px', outline: 'none',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value="metric">Metric (°C, km/h)</option>
+                    <option value="imperial">Imperial (°F, mph)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label htmlFor="profile-aqistd" style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#94A3B8', textTransform: 'uppercase', marginBottom: '6px' }}>
+                    AQI Standard
+                  </label>
+                  <select
+                    id="profile-aqistd"
+                    value={aqiStandard}
+                    onChange={e => setAqiStandard(e.target.value)}
+                    style={{
+                      width: '100%', boxSizing: 'border-box',
+                      background: '#162440', border: '1px solid #1E293B',
+                      borderRadius: '10px', padding: '10px 14px',
+                      color: '#F8FAFC', fontSize: '13px', outline: 'none',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <option value="in_cpcb">Indian CPCB NAQI</option>
+                    <option value="usepa">US EPA AQI</option>
+                    <option value="eu_aqi">European Union CAQI</option>
+                    <option value="uk_daqi">UK DAQI</option>
+                  </select>
+                </div>
+              </div>
             </div>
           </Card>
 
@@ -256,20 +401,24 @@ export default function UserProfile() {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               {[
-                { title: 'Asthma / Bronchial Hyperresponsiveness', desc: 'Alerts trigger at 90 AQI instead of standard 150 AQI.', state: hasAsthma, toggle: () => setHasAsthma(!hasAsthma) },
-                { title: 'Seasonal Pollen & Dust Allergies', desc: 'Highlights coarse PM10 spikes and tree pollen indices.', state: hasAllergies, toggle: () => setHasAllergies(!hasAllergies) },
-                { title: 'Children under 12 in Household', desc: 'Recommends school play & outdoor sports mitigation.', state: hasChildren, toggle: () => setHasChildren(!hasChildren) },
-                { title: 'Senior Citizens (65+) in Household', desc: 'Elevates cardio-pulmonary stagnation warnings.', state: hasSeniors, toggle: () => setHasSeniors(!hasSeniors) },
+                { id: 'asthma', title: 'Asthma / Bronchial Hyperresponsiveness', desc: 'Alerts trigger at 90 AQI instead of standard 150 AQI.', state: hasAsthma, toggle: () => setHasAsthma(!hasAsthma) },
+                { id: 'allergies', title: 'Seasonal Pollen & Dust Allergies', desc: 'Highlights coarse PM10 spikes and tree pollen indices.', state: hasAllergies, toggle: () => setHasAllergies(!hasAllergies) },
+                { id: 'children', title: 'Children under 12 in Household', desc: 'Recommends school play & outdoor sports mitigation.', state: hasChildren, toggle: () => setHasChildren(!hasChildren) },
+                { id: 'seniors', title: 'Senior Citizens (65+) in Household', desc: 'Elevates cardio-pulmonary stagnation warnings.', state: hasSeniors, toggle: () => setHasSeniors(!hasSeniors) },
               ].map((item, idx) => (
-                <div
+                <button
                   key={idx}
+                  type="button"
                   onClick={item.toggle}
+                  aria-pressed={item.state}
                   style={{
                     display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                     padding: '12px 14px', borderRadius: '10px',
                     background: item.state ? 'rgba(59, 130, 246, 0.1)' : '#162440',
                     border: `1px solid ${item.state ? 'rgba(59, 130, 246, 0.35)' : '#1E293B'}`,
                     cursor: 'pointer', transition: 'all 0.15s ease',
+                    textAlign: 'left',
+                    width: '100%',
                   }}
                 >
                   <div>
@@ -282,7 +431,7 @@ export default function UserProfile() {
                   <span style={{ fontSize: '11px', fontWeight: 800, padding: '2px 8px', borderRadius: '4px', background: item.state ? '#3B82F6' : '#1E293B', color: '#FFF' }}>
                     {item.state ? 'ACTIVE' : 'OFF'}
                   </span>
-                </div>
+                </button>
               ))}
             </div>
 

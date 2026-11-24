@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom';
 import Card from '../components/Card.jsx';
 import AqiGauge, { getAqiCategory } from '../components/AqiGauge.jsx';
 import { airQualityApi, weatherApi, aiApi } from '../services/api.js';
+import { useCity } from '../context/CityContext.jsx';
 
 // Default regional stations for map preview
 const NEARBY_STATIONS_DATA = {
@@ -56,7 +57,7 @@ function generateHourlyTrend(baseAqi = 120) {
 }
 
 export default function Dashboard() {
-  const [city, setCity] = useState(() => localStorage.getItem('airwise_city') || 'Mumbai');
+  const { city, setCity } = useCity();
   const [aqData, setAqData] = useState(null);
   const [wxData, setWxData] = useState(null);
   const [aiData, setAiData] = useState(null);
@@ -71,13 +72,8 @@ export default function Dashboard() {
   const [wxError, setWxError] = useState(null);
   const [aiError, setAiError] = useState(null);
 
-  // Sync city selection from Layout navbar
+  // Sync refresh requests from Layout navbar
   useEffect(() => {
-    const handleCityChanged = (e) => {
-      if (e.detail && e.detail !== city) {
-        setCity(e.detail);
-      }
-    };
     const handleRefresh = () => {
       fetchAQ();
       fetchWeather();
@@ -85,13 +81,11 @@ export default function Dashboard() {
       fetchStations();
     };
 
-    window.addEventListener('airwise_city_changed', handleCityChanged);
     window.addEventListener('airwise_refresh', handleRefresh);
     return () => {
-      window.removeEventListener('airwise_city_changed', handleCityChanged);
       window.removeEventListener('airwise_refresh', handleRefresh);
     };
-  }, [city]);
+  }, [fetchAQ, fetchWeather, fetchHistory, fetchStations]);
 
   // Fetch regional stations for map & station table
   const fetchStations = useCallback(async () => {
@@ -285,11 +279,7 @@ export default function Dashboard() {
           {['Mumbai', 'Delhi', 'London', 'New York'].map((c) => (
             <button
               key={c}
-              onClick={() => {
-                setCity(c);
-                localStorage.setItem('airwise_city', c);
-                window.dispatchEvent(new CustomEvent('airwise_city_changed', { detail: c }));
-              }}
+              onClick={() => setCity(c)}
               style={{
                 background: city === c ? '#3B82F6' : '#111B30',
                 color: city === c ? '#FFF' : '#94A3B8',
