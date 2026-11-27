@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, MapPin, Layers, Navigation, Sun, Bot, Bell, Award,
-  Wind, Leaf, BarChart2, User, Menu, X, Search, RefreshCw, Shield,
-  ChevronDown, ExternalLink, Sparkles, Activity, LogIn, LogOut
+  Wind, Leaf, BarChart2, User, Menu, X, Search, RefreshCw, Activity,
+  LogOut, LogIn
 } from 'lucide-react';
 import { healthApi } from '../services/api.js';
 import { useAuth } from '../context/AuthContext.jsx';

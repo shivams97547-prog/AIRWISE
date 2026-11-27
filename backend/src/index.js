@@ -79,6 +79,11 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
+// Root route – provides a friendly status for '/' requests
+app.get('/', (_req, res) => {
+  res.json({ ok: true, message: 'AIRWISE backend is running', version: '0.1.0' });
+});
+
 // ── API routes ────────────────────────────────────────────────────────────────
 app.use('/api/auth',        authRoutes);
 app.use('/api/air-quality', airQualityRoutes);

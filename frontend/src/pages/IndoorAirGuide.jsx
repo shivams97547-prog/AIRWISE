@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
-  Wind, Thermometer, Droplets, Shield, AlertTriangle, CheckCircle2, TreePine,
-  Home, Flame, Zap, ArrowRight
+  Wind, Home, Flame, Zap, AlertTriangle, CheckCircle2, TreePine
 } from 'lucide-react';
 import Card from '../components/Card.jsx';
 

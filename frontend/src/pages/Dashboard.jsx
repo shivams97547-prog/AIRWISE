@@ -3,9 +3,9 @@ import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine
 } from 'recharts';
 import {
-  Wind, Droplets, Thermometer, Eye, AlertTriangle, CheckCircle2, Info,
-  RefreshCw, MapPin, Clock, Loader, WifiOff, Sparkles, Compass, ShieldAlert,
-  ArrowUpRight, ChevronRight, Activity, Layers, Bell, ExternalLink
+  RefreshCw, MapPin, Clock, AlertTriangle, Droplets, Wind, Eye,
+  Thermometer, ChevronRight, ExternalLink, Sparkles, ShieldAlert,
+  Loader, Activity, Compass, CheckCircle2, Info
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import Card from '../components/Card.jsx';
