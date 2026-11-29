@@ -41,6 +41,7 @@ export {
   convertCoMeasurement,
 };
 
+
 const OPENAQ_BASE_URL = 'https://api.openaq.org/v3';
 const OPENAQ_TIMEOUT = parseInt(process.env.OPENAQ_TIMEOUT_MS, 10) || 10000;
 const OPENAQ_CACHE_TTL = parseInt(process.env.OPENAQ_CACHE_TTL_MS, 10) || 5 * 60 * 1000; // 5 min TTL
@@ -68,6 +69,30 @@ export const openaqClient = createApiClient({
 });
 
 // ── Response Validators ───────────────────────────────────────────────────────
+function validateCountriesResponse(data) {
+  if (!data || typeof data !== 'object') {
+    throw new AppError('Invalid response payload received from OpenAQ', 502, 'INVALID_RESPONSE');
+  }
+  if (!Array.isArray(data.results)) {
+    throw new AppError('OpenAQ response missing results array', 502, 'INVALID_RESPONSE');
+  }
+  return data.results;
+}
+
+// ── New Service: getCountries ─────────────────────────────────────────────────────
+/**
+ * Return the list of country ISO‑3166 codes that have monitoring stations.
+ * Uses the OpenAQ `/countries` endpoint.
+ * @returns {Promise<string[]>}
+ * @throws {AppError} when the response shape is unexpected.
+ */
+export async function getCountries() {
+  const resp = await openaqClient.get('/countries');
+  const results = validateCountriesResponse(resp);
+  // Return only the stable country code identifier.
+  return results.map(c => c.code).filter(Boolean);
+}
+
 function validateLocationsResponse(data) {
   if (!data || typeof data !== 'object') {
     throw new AppError('Invalid response payload received from OpenAQ', 502, 'INVALID_RESPONSE');
