@@ -393,4 +393,4 @@ Developed as a technology project focused on urban air-quality awareness and env
 
 ## 📄 License
 
-Add the appropriate license after selecting one for this repository.    isme photo add kar naa
+Add the appropriate license after selecting one for this repository.   
