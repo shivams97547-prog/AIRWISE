@@ -7,6 +7,9 @@ import Card from '../components/Card.jsx';
 import { airQualityApi } from '../services/api.js';
 import { useCity } from '../context/CityContext.jsx';
 
+// Helper to validate numeric thresholds (finite & non‑negative)
+const safeNumber = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? v : null;
+
 export default function SmartAlerts() {
   const { city } = useCity();
 
@@ -50,7 +53,7 @@ export default function SmartAlerts() {
   const [loading, setLoading] = useState(false);
 
   // Helper to validate numeric thresholds (finite & non‑negative)
-  const safeNumber = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0) ? v : null;
+  // safeNumber moved
 
   const requestNotificationPermission = async () => {
     if (typeof window !== 'undefined' && 'Notification' in window) {
