@@ -128,11 +128,14 @@ const EPA_BREAKPOINTS = {
  * Linear sub-index calculation using official piecewise linear interpolation.
  */
 function interpolateSubIndex(conc, bpList) {
-  if (conc == null || Number.isNaN(conc) || conc < 0) return null;
-  const c = parseFloat(conc);
+  // Reject null/undefined, empty strings, whitespace‑only strings, NaN, Infinity, non‑numeric strings, and negative values.
+  if (conc == null) return null;
+  if (typeof conc === 'string' && conc.trim() === '') return null;
+  const num = Number(conc);
+  if (!Number.isFinite(num) || Number.isNaN(num) || num < 0) return null;
+  const c = num;
   const maxHigh = bpList[bpList.length - 1].cHigh;
   const boundedC = Math.min(c, maxHigh);
-
   const bp = bpList.find(b => boundedC >= b.cLow && boundedC <= b.cHigh) || bpList[bpList.length - 1];
   const subIndex = ((bp.iHigh - bp.iLow) / (bp.cHigh - bp.cLow)) * (boundedC - bp.cLow) + bp.iLow;
   return Math.round(subIndex);

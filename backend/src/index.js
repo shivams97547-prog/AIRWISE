@@ -43,7 +43,7 @@ app.use(cors({
   origin: (origin, callback) => {
     // Allow non-browser requests (no origin header, like curl or tests)
     if (!origin) return callback(null, true);
-    if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) {
+    if (allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
     callback(new Error(`Origin ${origin} not permitted by CORS policy`));
