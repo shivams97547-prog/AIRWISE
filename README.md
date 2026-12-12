@@ -395,4 +395,4 @@ Developed as a technology project focused on urban air-quality awareness and env
 
 Add the appropriate license after selecting one for this repository.   
 
-⭐ If you like this project, don't forget to give it a star!
+
